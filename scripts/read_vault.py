@@ -38,10 +38,12 @@ def block_timestamp(number):
     return w3.eth.get_block(number)["timestamp"]
 
 
-def first_block_at_or_after(ts):
+def first_block_at_or_after(ts, lo=0, hi=None):
     """Binary search: the first block whose timestamp is >= ts.
-    Halves the range each step, so ~25 lookups cover all of Ethereum's history."""
-    lo, hi = 0, w3.eth.block_number
+    Halves the range each step, so ~25 lookups cover all of Ethereum's history.
+    lo/hi narrow the search when we already know roughly where the answer is."""
+    if hi is None:
+        hi = w3.eth.block_number
     if block_timestamp(hi) < ts:
         raise ValueError("that day has not started yet on-chain")
     while lo < hi:
