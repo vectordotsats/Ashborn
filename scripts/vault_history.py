@@ -83,7 +83,7 @@ def main():
             sys.exit(f"{day}: not measurable ({r['reason']})")
         rows.append({"day": day.isoformat(), "block": block,
                      "tvl": r["tvl"], "price_per_share": r["price_per_share"]})
-        print(f"  {day}  block {block}  tvl {r['tvl']:>16,.2f}  pps {r['price_per_share']:.8f}")
+        print(f"  {day}  block {block}  tvl {r['tvl']:>16,.2f}  pps {r['price_per_share']:.12f}")
 
     s = summarise(rows)
     print(f"\n{r['name']} ({r['symbol']}), {rows[0]['day']} to {rows[-1]['day']}")

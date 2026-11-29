@@ -67,7 +67,10 @@ def read_vault(address, block):
         vault_decimals = call("decimals")
         asset_decimals = asset.functions.decimals().call(block_identifier=block)
         total_assets_raw = call("totalAssets")
-        one_share_raw = call("convertToAssets", 10 ** vault_decimals)  # value of exactly 1 share
+        # Ask for the value of 1,000,000 shares, then divide back down. USDC has only 6 decimals,
+        # so asking for 1 share would round the price to 6 decimal places and blur daily rates.
+        PRECISION = 10 ** 6
+        one_share_raw = call("convertToAssets", 10 ** vault_decimals * PRECISION) / PRECISION
     except (ContractLogicError, ValueError) as e:
         return {"vault": address, "measurable": False, "reason": str(e)[:120]}
 
@@ -79,7 +82,7 @@ def read_vault(address, block):
         "asset_symbol": asset.functions.symbol().call(block_identifier=block),
         "block": block,
         "tvl": total_assets_raw / 10 ** asset_decimals,
-        "price_per_share": one_share_raw / 10 ** asset_decimals,
+        "price_per_share": one_share_raw / 10 ** asset_decimals,  # 12 significant digits
         "measurable": True,
     }
 
