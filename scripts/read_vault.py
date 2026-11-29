@@ -15,7 +15,10 @@ from web3 import Web3
 from web3.exceptions import ContractLogicError
 
 load_dotenv()
-w3 = Web3(Web3.HTTPProvider(os.environ["ETH_RPC_URL"]))
+RPC_URL = os.environ.get("ETH_RPC_URL", "")
+if not RPC_URL or "YOUR_ALCHEMY_KEY" in RPC_URL:
+    sys.exit("ETH_RPC_URL is not set: put your Alchemy URL in .env (not .env.example) and save the file.")
+w3 = Web3(Web3.HTTPProvider(RPC_URL))
 
 # Only the functions we need. Every ERC-4626 vault is also an ERC-20 (its shares).
 ERC20_ABI = [
