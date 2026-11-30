@@ -16,10 +16,10 @@ Usage:
 The scan saves progress to data/discovery_state.json after every chunk,
 so if it stops you just run it again and it carries on where it left off.
 Results:
-  data/vaults.csv                   today's working list (rebuilt each run)
+  data/vaults.csv                   today's working list: every tracked vault that still reads (rebuilt each run)
   registry/discovered_vaults.csv    permanent record of every vault ever found (committed to GitHub)
-Every vault already in the permanent record is re-checked on each run, even if it had no events
-in the scan window, so a quiet vault is never lost once it has been found.
+Once a vault has passed $1M it is in the permanent record for good: it is re-read on every run,
+even with no events in the scan window and even if its TVL falls below $1M, so declines stay visible.
 """
 import csv
 import json
@@ -97,18 +97,19 @@ def load_registry():
 
 
 def update_registry(registry, vaults, manual, today):
-    """Add new vaults, refresh ones seen again, mark the rest inactive. Nothing is ever deleted."""
+    """Add new vaults, refresh known ones, never delete.
+    status: active (>= $1M today) | below_min (tracked, under $1M today) | unreadable (stopped answering)"""
     found = {v["vault"]: v for v in vaults}
     known_before = set(registry)
     for addr, v in found.items():
         row = registry.get(addr) or {"address": addr, "first_seen": today,
                                      "source": "manual" if addr in manual else "scan"}
-        row.update(name=v["name"], symbol=v["symbol"], last_seen=today,
-                   last_tvl=f"{v['tvl']:.2f}", status="active")
+        row.update(name=v["name"], symbol=v["symbol"], last_seen=today, last_tvl=f"{v['tvl']:.2f}",
+                   status="active" if v["tvl"] >= MIN_TVL_USD else "below_min")
         registry[addr] = row
     for addr, row in registry.items():
         if addr not in found:
-            row["status"] = "inactive"      # below $1M today, or no longer readable: kept, not removed
+            row["status"] = "unreadable"    # no longer answers as a USDC vault: kept, not removed
     os.makedirs(os.path.dirname(DISCOVERED_VAULTS) or ".", exist_ok=True)
     with open(DISCOVERED_VAULTS, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=REGISTRY_FIELDS)
@@ -127,8 +128,10 @@ def asset_of(address, block):
         return None
 
 
-def verify(candidates, block):
-    """Steps 2 and 3: keep only USDC vaults with enough TVL.
+def verify(candidates, block, tracked=frozenset()):
+    """Steps 2 and 3: keep USDC vaults with enough TVL.
+    A vault already in the permanent record (`tracked`) is kept whatever its TVL:
+    once a vault has passed $1M it is followed forever, so its decline stays visible.
     Kept vaults are also written to data/vaults_partial.csv as they are found,
     so progress is visible and survives if the run stops."""
     vaults = []
@@ -140,7 +143,7 @@ def verify(candidates, block):
             if asset is None or asset.lower() != USDC.lower():
                 continue                    # not a vault, or not USDC: skip the remaining reads
             r = read_vault(address, block)
-            if r["measurable"] and r["tvl"] >= MIN_TVL_USD:
+            if r["measurable"] and (r["tvl"] >= MIN_TVL_USD or address in tracked):
                 vaults.append(r)
                 w.writerow([r["vault"], r["name"], f"{r['tvl']:.2f}"])
                 f.flush()
@@ -162,7 +165,7 @@ def main():
     registry = load_registry()
     candidates = sorted(set(scanned) | set(manual) | set(registry))
     print(f"\nStep 2-3: checking {len(candidates)} candidates for USDC and >= ${MIN_TVL_USD:,}")
-    vaults = verify(candidates, head)
+    vaults = verify(candidates, head, tracked=frozenset(registry))
     for m in manual:                      # say plainly why a hand-added vault was dropped
         if m not in {v["vault"] for v in vaults}:
             print(f"  manual address {m} dropped: not a USDC ERC-4626 vault, or under ${MIN_TVL_USD:,}")
@@ -174,7 +177,9 @@ def main():
             w.writerow({k: v[k] for k in ("vault", "name", "symbol", "tvl", "price_per_share", "block")})
     today = datetime.now(timezone.utc).date().isoformat()
     new = update_registry(registry, vaults, set(manual), today)
-    print(f"\n{len(vaults)} USDC vaults >= ${MIN_TVL_USD:,}, total ${sum(v['tvl'] for v in vaults):,.0f}")
+    active = [v for v in vaults if v["tvl"] >= MIN_TVL_USD]
+    print(f"\n{len(active)} USDC vaults >= ${MIN_TVL_USD:,} (total ${sum(v['tvl'] for v in active):,.0f}), "
+          f"{len(vaults) - len(active)} tracked below ${MIN_TVL_USD:,}")
     print(f"new today: {len(new)}  |  permanent record now holds {len(registry)} vaults")
     print(f"saved to data/vaults.csv and {DISCOVERED_VAULTS}")
 

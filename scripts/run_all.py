@@ -15,7 +15,7 @@ import os
 import sys
 from datetime import datetime, timezone
 
-from config import TABLES_DIR
+from config import MIN_TVL_USD, TABLES_DIR
 from read_vault import read_vault
 from vault_history import annualise, daily_blocks
 
@@ -83,11 +83,12 @@ def main():
             w = csv.DictWriter(f, fieldnames=["day", "block", "tvl", "price_per_share", "daily_apy"])
             w.writeheader()
             w.writerows(rows)
-        table.append({"vault": v["vault"], "name": v["name"], **s})
+        status = "active" if s.get("tvl", 0) >= MIN_TVL_USD else "below_min"
+        table.append({"vault": v["vault"], "name": v["name"], "status": status, **s})
         print(f"[{i}/{len(vaults)}] {v['name'][:34]:<34} rate {pct(s.get('rate_7d')):>7}  "
               f"tvl ${s.get('tvl', 0):>14,.0f}  {s['note']}")
 
-    fields = ["vault", "name", "rate_7d", "range_7d_low", "range_7d_high", "range_30d_low",
+    fields = ["vault", "name", "status", "rate_7d", "range_7d_low", "range_7d_high", "range_30d_low",
               "range_30d_high", "tvl", "tvl_chg_1d", "tvl_chg_7d", "tvl_chg_30d", "flags", "note"]
     table.sort(key=lambda r: -r.get("tvl", 0))
     with open("data/ashborn_table.csv", "w", newline="") as f:

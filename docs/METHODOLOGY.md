@@ -4,7 +4,9 @@
 - Underlying asset: USDC only (USDT added once the main USDC vaults are done). Token address read from Dune's price list
   (prices.tokens), never from a symbol alone (fake "USDC" tokens exist).
 - Chain: Ethereum only.
-- Size: TVL >= $1M on the measurement day (lowered from $5M on 2026-11-30).
+- Size: a vault ENTERS the universe when its TVL is >= $1M (lowered from $5M on 2026-11-30).
+  Once in, it is tracked for good, even below $1M, so declines are recorded (decided 2026-11-30).
+  Status per vault: active (>= $1M today), below_min (tracked, under $1M), unreadable.
 - Vault type in v1: standard ERC-4626 vaults only. Non-standard vaults (Agua, primeUSD)
   come in v1.1 through a small registry.
 - Out: AMM pools, vaults whose underlying is not USDC (USDT, sUSDe, USDS etc. come later).
