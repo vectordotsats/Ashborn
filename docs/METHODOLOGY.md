@@ -9,12 +9,14 @@
   come in v1.1 through a small registry.
 - Out: AMM pools, vaults whose underlying is not USDC (USDT, sUSDe, USDS etc. come later).
 
-## 2. Discovery (no hand-made vault list)
-1. Candidates: every Ethereum pool in DefiLlama's yields API whose underlying is USDC (dynamic, refreshed daily).
-2. Verification on-chain, per candidate: `asset()` returns the USDC contract, the contract answers the
-   ERC-4626 reads below, and `totalAssets()` is worth >= $5M.
-3. Completeness check (v1.1): vault-factory events (Morpho, Euler, Yearn) via the Etherscan API, to catch
-   vaults DefiLlama misses.
+## 2. Discovery (no hand-made vault list, no third-party list)
+1. Candidates: every contract that emitted the standard ERC-4626 `Deposit` or `Withdraw` event
+   in the scan window (default 7 days), read from Ethereum logs.
+2. Verification, per candidate: `asset()` returns Circle's USDC contract, and `totalAssets()` >= $5M.
+3. Known gap: a vault with no deposit or withdrawal in the window is missed. Widen the window (30 days)
+   for the weekly run.
+Why not DefiLlama: its pool list identifies pools by an internal ID, not the vault's contract address,
+so it can't be read on-chain (checked 2026-11-30).
 
 ## 3. Share price (read directly, not estimated)
 At the first block of each UTC day:
