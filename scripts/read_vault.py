@@ -12,7 +12,6 @@ from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 from web3 import Web3
-from web3.exceptions import ContractLogicError
 
 load_dotenv()
 RPC_URL = os.environ.get("ETH_RPC_URL", "")
@@ -71,15 +70,17 @@ def read_vault(address, block):
         # so asking for 1 share would round the price to 6 decimal places and blur daily rates.
         PRECISION = 10 ** 6
         one_share_raw = call("convertToAssets", 10 ** vault_decimals * PRECISION) / PRECISION
-    except (ContractLogicError, ValueError) as e:
+        name, symbol = call("name"), call("symbol")
+        asset_symbol = asset.functions.symbol().call(block_identifier=block)
+    except Exception as e:   # not a standard vault (reverts, missing functions, odd return data)
         return {"vault": address, "measurable": False, "reason": str(e)[:120]}
 
     return {
         "vault": vault.address,
-        "name": call("name"),
-        "symbol": call("symbol"),
+        "name": name,
+        "symbol": symbol,
         "asset": asset_address,
-        "asset_symbol": asset.functions.symbol().call(block_identifier=block),
+        "asset_symbol": asset_symbol,
         "block": block,
         "tvl": total_assets_raw / 10 ** asset_decimals,
         "price_per_share": one_share_raw / 10 ** asset_decimals,  # 12 significant digits
