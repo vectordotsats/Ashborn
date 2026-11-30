@@ -6,7 +6,8 @@ Usage:
     python scripts/run_all.py [END_DATE YYYY-MM-DD]
 
 Output:
-    data/ashborn_table.csv          one row per vault
+    data/ashborn_table.csv          one row per vault (latest run)
+    records/tables/<date>.csv       the same table, kept for every day (committed to GitHub)
     data/history/<vault>.csv        the daily rows behind each vault's numbers
 """
 import csv
@@ -14,6 +15,7 @@ import os
 import sys
 from datetime import datetime, timezone
 
+from config import TABLES_DIR
 from read_vault import read_vault
 from vault_history import annualise, daily_blocks
 
@@ -92,7 +94,13 @@ def main():
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         w.writerows(table)
-    print(f"\nsaved data/ashborn_table.csv ({len(table)} vaults)")
+    os.makedirs(TABLES_DIR, exist_ok=True)
+    dated = f"{TABLES_DIR}/{end_day.isoformat()}.csv"
+    with open(dated, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        w.writerows(table)
+    print(f"\nsaved data/ashborn_table.csv and {dated} ({len(table)} vaults)")
 
 
 if __name__ == "__main__":

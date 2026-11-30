@@ -15,7 +15,11 @@ Usage:
 
 The scan saves progress to data/discovery_state.json after every chunk,
 so if it stops you just run it again and it carries on where it left off.
-Result: data/vaults.csv
+Results:
+  data/vaults.csv                   today's working list (rebuilt each run)
+  registry/discovered_vaults.csv    permanent record of every vault ever found (committed to GitHub)
+Every vault already in the permanent record is re-checked on each run, even if it had no events
+in the scan window, so a quiet vault is never lost once it has been found.
 """
 import csv
 import json
@@ -25,7 +29,8 @@ import time
 
 from web3 import Web3
 
-from config import LOG_BLOCK_RANGE, MANUAL_VAULTS, MIN_TVL_USD, USDC
+from config import DISCOVERED_VAULTS, LOG_BLOCK_RANGE, MANUAL_VAULTS, MIN_TVL_USD, USDC
+from datetime import datetime, timezone
 from read_vault import read_vault, w3
 
 # An event's ID (topic0) is the keccak hash of its signature. Computed, not copied.
@@ -81,6 +86,37 @@ def manual_candidates():
         return sorted({Web3.to_checksum_address(r["address"].strip()) for r in csv.DictReader(f) if r["address"].strip()})
 
 
+REGISTRY_FIELDS = ["address", "name", "symbol", "source", "first_seen", "last_seen", "last_tvl", "status"]
+
+
+def load_registry():
+    if not os.path.exists(DISCOVERED_VAULTS):
+        return {}
+    with open(DISCOVERED_VAULTS) as f:
+        return {r["address"]: r for r in csv.DictReader(f)}
+
+
+def update_registry(registry, vaults, manual, today):
+    """Add new vaults, refresh ones seen again, mark the rest inactive. Nothing is ever deleted."""
+    found = {v["vault"]: v for v in vaults}
+    known_before = set(registry)
+    for addr, v in found.items():
+        row = registry.get(addr) or {"address": addr, "first_seen": today,
+                                     "source": "manual" if addr in manual else "scan"}
+        row.update(name=v["name"], symbol=v["symbol"], last_seen=today,
+                   last_tvl=f"{v['tvl']:.2f}", status="active")
+        registry[addr] = row
+    for addr, row in registry.items():
+        if addr not in found:
+            row["status"] = "inactive"      # below $1M today, or no longer readable: kept, not removed
+    os.makedirs(os.path.dirname(DISCOVERED_VAULTS) or ".", exist_ok=True)
+    with open(DISCOVERED_VAULTS, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=REGISTRY_FIELDS)
+        w.writeheader()
+        w.writerows(sorted(registry.values(), key=lambda r: -float(r["last_tvl"] or 0)))
+    return [a for a in found if a not in known_before]
+
+
 def verify(candidates, block):
     """Steps 2 and 3: keep only USDC vaults with enough TVL."""
     vaults = []
@@ -93,9 +129,9 @@ def verify(candidates, block):
 
 
 def main():
+    os.makedirs("data", exist_ok=True)
     manual = manual_candidates()
     if "--manual-only" in sys.argv:
-        os.makedirs("data", exist_ok=True)
         scanned, head = [], w3.eth.block_number
         print(f"Manual list only: {len(manual)} addresses")
     else:
@@ -103,7 +139,8 @@ def main():
         print(f"Step 1: scanning the last {days} days for vault events ({days * BLOCKS_PER_DAY // LOG_BLOCK_RANGE:,} requests)")
         scanned, head = scan(days)
         print(f"  scan found {len(scanned)}, manual list adds {len(set(manual) - set(scanned))} more")
-    candidates = sorted(set(scanned) | set(manual))
+    registry = load_registry()
+    candidates = sorted(set(scanned) | set(manual) | set(registry))
     print(f"\nStep 2-3: checking {len(candidates)} candidates for USDC and >= ${MIN_TVL_USD:,}")
     vaults = verify(candidates, head)
     for m in manual:                      # say plainly why a hand-added vault was dropped
@@ -115,8 +152,11 @@ def main():
         w.writeheader()
         for v in vaults:
             w.writerow({k: v[k] for k in ("vault", "name", "symbol", "tvl", "price_per_share", "block")})
+    today = datetime.now(timezone.utc).date().isoformat()
+    new = update_registry(registry, vaults, set(manual), today)
     print(f"\n{len(vaults)} USDC vaults >= ${MIN_TVL_USD:,}, total ${sum(v['tvl'] for v in vaults):,.0f}")
-    print("saved to data/vaults.csv")
+    print(f"new today: {len(new)}  |  permanent record now holds {len(registry)} vaults")
+    print(f"saved to data/vaults.csv and {DISCOVERED_VAULTS}")
 
 
 if __name__ == "__main__":
