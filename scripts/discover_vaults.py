@@ -117,14 +117,34 @@ def update_registry(registry, vaults, manual, today):
     return [a for a in found if a not in known_before]
 
 
+def asset_of(address, block):
+    """Cheap first check: one call. Returns the vault's asset address, or None if it isn't a vault."""
+    try:
+        c = w3.eth.contract(address=address, abi=[{"name": "asset", "type": "function", "stateMutability": "view",
+                                                   "inputs": [], "outputs": [{"type": "address"}]}])
+        return c.functions.asset().call(block_identifier=block)
+    except Exception:
+        return None
+
+
 def verify(candidates, block):
-    """Steps 2 and 3: keep only USDC vaults with enough TVL."""
+    """Steps 2 and 3: keep only USDC vaults with enough TVL.
+    Kept vaults are also written to data/vaults_partial.csv as they are found,
+    so progress is visible and survives if the run stops."""
     vaults = []
-    for i, address in enumerate(candidates, 1):
-        r = read_vault(address, block)
-        if r["measurable"] and r["asset"].lower() == USDC.lower() and r["tvl"] >= MIN_TVL_USD:
-            vaults.append(r)
-            print(f"  [{i}/{len(candidates)}] KEEP  {r['name']:<40} ${r['tvl']:>16,.0f}")
+    with open("data/vaults_partial.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["vault", "name", "tvl"])
+        for i, address in enumerate(candidates, 1):
+            asset = asset_of(address, block)
+            if asset is None or asset.lower() != USDC.lower():
+                continue                    # not a vault, or not USDC: skip the remaining reads
+            r = read_vault(address, block)
+            if r["measurable"] and r["tvl"] >= MIN_TVL_USD:
+                vaults.append(r)
+                w.writerow([r["vault"], r["name"], f"{r['tvl']:.2f}"])
+                f.flush()
+                print(f"  [{i}/{len(candidates)}] KEEP  {r['name']:<40} ${r['tvl']:>16,.0f}")
     return sorted(vaults, key=lambda r: -r["tvl"])
 
 
