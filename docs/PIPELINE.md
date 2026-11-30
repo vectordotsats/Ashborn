@@ -10,9 +10,9 @@
 
 ## Daily job
 1. Find the first block of today (UTC) by binary search on block timestamps.
-2. Discovery (weekly): scan Deposit/Withdraw logs, keep USDC vaults >= $5M -> data/vaults.csv.
+2. Discovery (weekly): scan Deposit/Withdraw logs, keep USDC vaults >= $1M -> data/vaults.csv.
 3. For each candidate at that block: asset(), decimals(), totalAssets(), convertToAssets(1 share).
-4. Keep verified vaults with totalAssets >= $5M; write one row per vault per day.
+4. Keep verified vaults with totalAssets >= $1M; write one row per vault per day.
 5. Compute rate, 7D/30D ranges, TVL changes from the stored rows.
 
 ## Budget (Alchemy free = 30M compute units/month; eth_call = 26 CU)
