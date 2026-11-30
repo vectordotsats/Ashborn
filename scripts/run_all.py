@@ -62,6 +62,9 @@ def pct(x):
 def main():
     end_day = (datetime.strptime(sys.argv[1], "%Y-%m-%d").date() if len(sys.argv) > 1
                else datetime.now(timezone.utc).date())
+    if not os.path.exists("data/vaults.csv"):
+        sys.exit("data/vaults.csv not found. Run discovery first:\n"
+                 "  python3 scripts/discover_vaults.py --manual-only")
     with open("data/vaults.csv") as f:
         vaults = list(csv.DictReader(f))
     print(f"{len(vaults)} vaults in data/vaults.csv")
