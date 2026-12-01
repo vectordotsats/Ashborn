@@ -31,7 +31,7 @@ from web3 import Web3
 
 from config import DISCOVERED_VAULTS, LOG_BLOCK_RANGE, MANUAL_VAULTS, MIN_TVL_USD, USDC
 from datetime import datetime, timezone
-from read_vault import read_vault, w3
+from read_vault import read_vault, w3, with_retry
 
 # An event's ID (topic0) is the keccak hash of its signature. Computed, not copied.
 DEPOSIT = Web3.keccak(text="Deposit(address,address,uint256,uint256)").hex()
@@ -55,7 +55,7 @@ def get_logs_with_retry(frm, to, tries=5):
 def scan(days):
     """Step 1: every contract that emitted Deposit/Withdraw in the last `days` days."""
     os.makedirs("data", exist_ok=True)
-    head = w3.eth.block_number
+    head = with_retry(lambda: w3.eth.block_number)
     start = head - days * BLOCKS_PER_DAY
     state = {"start": start, "next": start, "candidates": []}
     if os.path.exists(STATE):
@@ -123,9 +123,11 @@ def asset_of(address, block):
     try:
         c = w3.eth.contract(address=address, abi=[{"name": "asset", "type": "function", "stateMutability": "view",
                                                    "inputs": [], "outputs": [{"type": "address"}]}])
-        return c.functions.asset().call(block_identifier=block)
+        return with_retry(lambda: c.functions.asset().call(block_identifier=block))
+    except RuntimeError:
+        raise                # network gave up: stop the whole run, write nothing
     except Exception:
-        return None
+        return None          # the contract has no asset(): not a vault
 
 
 def verify(candidates, block, tracked=frozenset()):
@@ -139,6 +141,8 @@ def verify(candidates, block, tracked=frozenset()):
         w = csv.writer(f)
         w.writerow(["vault", "name", "tvl"])
         for i, address in enumerate(candidates, 1):
+            if i % 100 == 0:
+                print(f"  ...checked {i}/{len(candidates)}, kept {len(vaults)}")
             asset = asset_of(address, block)
             if asset is None or asset.lower() != USDC.lower():
                 continue                    # not a vault, or not USDC: skip the remaining reads
@@ -155,7 +159,7 @@ def main():
     os.makedirs("data", exist_ok=True)
     manual = manual_candidates()
     if "--manual-only" in sys.argv:
-        scanned, head = [], w3.eth.block_number
+        scanned, head = [], with_retry(lambda: w3.eth.block_number)
         print(f"Manual list only: {len(manual)} addresses")
     else:
         days = int(sys.argv[1]) if len(sys.argv) > 1 else 7
@@ -166,9 +170,15 @@ def main():
     candidates = sorted(set(scanned) | set(manual) | set(registry))
     print(f"\nStep 2-3: checking {len(candidates)} candidates for USDC and >= ${MIN_TVL_USD:,}")
     vaults = verify(candidates, head, tracked=frozenset(registry))
+    kept = {v["vault"] for v in vaults}
     for m in manual:                      # say plainly why a hand-added vault was dropped
-        if m not in {v["vault"] for v in vaults}:
-            print(f"  manual address {m} dropped: not a USDC ERC-4626 vault, or under ${MIN_TVL_USD:,}")
+        if m not in kept:
+            print(f"  manual address {m} dropped: its contract does not answer as a USDC ERC-4626 vault "
+                  f"with >= ${MIN_TVL_USD:,}")
+    lost = [a for a, r in registry.items() if r.get("status") == "active" and a not in kept]
+    if registry and len(lost) > max(3, len(registry) // 5):
+        sys.exit(f"STOPPED: {len(lost)} of {len(registry)} tracked vaults failed to read in one run. "
+                 "That looks like a connection problem, not real change. Nothing was written. Run again.")
 
     with open("data/vaults.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["vault", "name", "symbol", "tvl", "price_per_share", "block"])

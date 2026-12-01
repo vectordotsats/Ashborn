@@ -8,7 +8,10 @@ If no date is given, today (UTC) is used.
 """
 import os
 import sys
+import time
 from datetime import datetime, timezone
+
+from requests.exceptions import RequestException
 
 from dotenv import load_dotenv
 from web3 import Web3
@@ -33,8 +36,30 @@ ERC4626_ABI = ERC20_ABI + [
 ]
 
 
+def is_network_error(e):
+    """True when the problem is the connection or Alchemy's rate limit, not the contract.
+    These must be retried or stop the run. They must never be read as 'this is not a vault'."""
+    if isinstance(e, (RequestException, TimeoutError, ConnectionError)):
+        return True
+    msg = str(e).lower()
+    return any(k in msg for k in ("429", "rate limit", "too many requests", "exceeded", "capacity", "timeout"))
+
+
+def with_retry(fn, tries=6):
+    """Run fn(); on a network error wait 1, 2, 4, 8, 16 s and try again. After that, give up loudly."""
+    for attempt in range(tries):
+        try:
+            return fn()
+        except Exception as e:
+            if not is_network_error(e):
+                raise
+            if attempt == tries - 1:
+                raise RuntimeError(f"network kept failing after {tries} tries: {str(e)[:100]}") from e
+            time.sleep(2 ** attempt)
+
+
 def block_timestamp(number):
-    return w3.eth.get_block(number)["timestamp"]
+    return with_retry(lambda: w3.eth.get_block(number)["timestamp"])
 
 
 def first_block_at_or_after(ts, lo=0, hi=None):
@@ -42,7 +67,7 @@ def first_block_at_or_after(ts, lo=0, hi=None):
     Halves the range each step, so ~25 lookups cover all of Ethereum's history.
     lo/hi narrow the search when we already know roughly where the answer is."""
     if hi is None:
-        hi = w3.eth.block_number
+        hi = with_retry(lambda: w3.eth.block_number)
     if block_timestamp(hi) < ts:
         raise ValueError("that day has not started yet on-chain")
     while lo < hi:
@@ -58,21 +83,23 @@ def read_vault(address, block):
     vault = w3.eth.contract(address=Web3.to_checksum_address(address), abi=ERC4626_ABI)
 
     def call(fn, *args):
-        return getattr(vault.functions, fn)(*args).call(block_identifier=block)
+        return with_retry(lambda: getattr(vault.functions, fn)(*args).call(block_identifier=block))
 
     try:
         asset_address = call("asset")
         asset = w3.eth.contract(address=asset_address, abi=ERC20_ABI)
         vault_decimals = call("decimals")
-        asset_decimals = asset.functions.decimals().call(block_identifier=block)
+        asset_decimals = with_retry(lambda: asset.functions.decimals().call(block_identifier=block))
         total_assets_raw = call("totalAssets")
         # Ask for the value of 1,000,000 shares, then divide back down. USDC has only 6 decimals,
         # so asking for 1 share would round the price to 6 decimal places and blur daily rates.
         PRECISION = 10 ** 6
         one_share_raw = call("convertToAssets", 10 ** vault_decimals * PRECISION) / PRECISION
         name, symbol = call("name"), call("symbol")
-        asset_symbol = asset.functions.symbol().call(block_identifier=block)
-    except Exception as e:   # not a standard vault (reverts, missing functions, odd return data)
+        asset_symbol = with_retry(lambda: asset.functions.symbol().call(block_identifier=block))
+    except RuntimeError:
+        raise                # network gave up: stop the run, never record it as "not a vault"
+    except Exception as e:   # the contract itself refused: not a standard vault
         return {"vault": address, "measurable": False, "reason": str(e)[:120]}
 
     return {
