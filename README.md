@@ -28,9 +28,10 @@ How each number is worked out: [methodology](docs/METHODOLOGY.md).
 
 ## How it works
 
-1. `discover_vaults.py` scans recent blocks for vault events, checks each contract holds USDC,
-   and keeps a permanent record of every vault it finds.
-2. `run_all.py` reads every tracked vault at midnight UTC for the last 31 days and builds the table.
+1. `discover_vaults.py` scans new blocks for vault events, checks each contract holds USDC,
+   and adds confirmed vaults to a permanent record. It remembers what it has already scanned and
+   ruled out, so every run builds on the last one instead of starting over.
+2. `run_all.py` reads every vault in the permanent record at midnight UTC for the last 31 days and builds the table.
 3. Data comes from an Ethereum node (Alchemy). No third-party yield feeds.
 
 Status: data pipeline working and checked against pigi.finance on Gauntlet USDC Prime
@@ -43,7 +44,9 @@ daily runs (GitHub Actions), then the website.
 |---|---|
 | `scripts/` | The pipeline |
 | `registry/manual_vaults.csv` | Vaults added by hand (address, note, where it came from) |
-| `registry/discovered_vaults.csv` | Every vault ever found, with first/last seen and status |
+| `registry/discovered_vaults.csv` | Every vault ever found, with first/last seen and status. Saved the moment each vault is confirmed; nothing is ever removed. |
+| `registry/checked_contracts.csv` | Contracts already ruled out (not a vault, or not USDC), so later runs skip them |
+| `registry/scan_state.json` | How far the block scan has got and every candidate it has seen, so the scan only reads new blocks |
 | `records/tables/` | The full table for each day it was run |
 | `docs/` | Plan, methodology, pipeline notes |
 

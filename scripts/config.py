@@ -8,3 +8,5 @@ LOG_BLOCK_RANGE = 10             # Alchemy free tier: eth_getLogs covers at most
 MANUAL_VAULTS = "registry/manual_vaults.csv"   # addresses added by hand; still verified on-chain
 DISCOVERED_VAULTS = "registry/discovered_vaults.csv"   # every vault ever found; committed, never deleted
 TABLES_DIR = "records/tables"                          # one Ashborn table per day; committed
+CHECKED_CONTRACTS = "registry/checked_contracts.csv"  # contracts already ruled out, so they are not re-asked
+SCAN_STATE = "registry/scan_state.json"               # block-scan progress + every candidate seen

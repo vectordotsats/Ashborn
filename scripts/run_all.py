@@ -1,5 +1,5 @@
 """
-Run the 30-day history for EVERY vault in data/vaults.csv (made by discover_vaults.py)
+Run the 30-day history for EVERY tracked vault in registry/discovered_vaults.csv
 and build the Ashborn table.
 
 Usage:
@@ -15,7 +15,7 @@ import os
 import sys
 from datetime import datetime, timezone
 
-from config import MIN_TVL_USD, TABLES_DIR
+from config import DISCOVERED_VAULTS, MIN_TVL_USD, TABLES_DIR
 from read_vault import read_vault
 from vault_history import annualise, daily_blocks
 
@@ -64,12 +64,13 @@ def pct(x):
 def main():
     end_day = (datetime.strptime(sys.argv[1], "%Y-%m-%d").date() if len(sys.argv) > 1
                else datetime.now(timezone.utc).date())
-    if not os.path.exists("data/vaults.csv"):
-        sys.exit("data/vaults.csv not found. Run discovery first:\n"
+    if not os.path.exists(DISCOVERED_VAULTS):
+        sys.exit(f"{DISCOVERED_VAULTS} not found. Run discovery first:\n"
                  "  python3 scripts/discover_vaults.py --manual-only")
-    with open("data/vaults.csv") as f:
-        vaults = list(csv.DictReader(f))
-    print(f"{len(vaults)} vaults in data/vaults.csv")
+    with open(DISCOVERED_VAULTS) as f:
+        vaults = [{"vault": r["address"], "name": r["name"]} for r in csv.DictReader(f)
+                  if r["status"] != "unreadable"]
+    print(f"{len(vaults)} tracked vaults in {DISCOVERED_VAULTS}")
 
     blocks = daily_blocks(end_day)          # the 31 midnight blocks are the same for every vault
     print(f"midnight blocks {blocks[0][1]} ... {blocks[-1][1]}\n")

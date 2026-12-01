@@ -17,7 +17,9 @@
 2. Verification, per candidate: `asset()` returns Circle's USDC contract, and `totalAssets()` >= $1M.
 3. Manual additions: registry/manual_vaults.csv holds addresses added by hand (with a note and source).
    They pass the same on-chain checks; a manual entry can never skip verification.
-4. Known gap: a vault with no deposit or withdrawal in the window is missed. Widen the window (30 days)
+4. Memory between runs: confirmed vaults, ruled-out contracts and scan progress are all kept in
+   registry/ and committed. A run never starts from zero, and a run that stops halfway keeps what it confirmed.
+5. Known gap: a vault with no deposit or withdrawal in the window is missed. Widen the window (30 days)
    for the weekly run.
 Why not DefiLlama: its pool list identifies pools by an internal ID, not the vault's contract address,
 so it can't be read on-chain (checked 2026-11-30).
